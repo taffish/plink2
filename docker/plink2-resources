@@ -1,6 +1,8 @@
 #!/usr/bin/python3
 """Install explicitly selected fixed reference members, never scientific choices."""
 import argparse
+from contextlib import ExitStack, contextmanager
+import stat
 import ctypes
 import errno
 import fcntl
@@ -35,13 +37,13 @@ def interrupt(signum, frame):
         signal.signal(sig, signal.SIG_IGN)
     raise Interrupted(signum)
 
-def download(cmd):
+def download(cmd, pass_fds=()):
     # Block signals until registration; clean up only the owned child session.
     signals = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
     previous = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
     child = None
     try:
-        child = subprocess.Popen(cmd, start_new_session=True,
+        child = subprocess.Popen(cmd, start_new_session=True, pass_fds=pass_fds,
                                  preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous))
     finally:
         try:
@@ -70,7 +72,7 @@ def promote(stage, target):
         err = ctypes.get_errno()
         if err in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP):
             raise OSError(err, 'filesystem does not support atomic no-replace promotion; '
-                          'completed partial retained at ' + str(stage) + '; '
+                          'completed partial retained at ' + str(stage.resolve()) + '; '
                           'retry on a supporting filesystem/backend (e.g. native Linux or Podman); '
                           'existing resources were not overwritten', str(target))
         raise OSError(err, os.strerror(err), str(target))
@@ -91,6 +93,35 @@ def load_catalog(path):
 def verify(member, target, markers=True):
     return validation.verify(member, target, markers)
 
+def dirfd(stack, path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    stack.callback(os.close, fd)
+    return fd, Path('/proc/self/fd') / str(fd)
+
+
+def bound(path, fd):
+    if not os.path.samestat(path.stat(follow_symlinks=False), os.fstat(fd)):
+        raise ValueError('staging/root identity changed; recovery data retained')
+
+
+@contextmanager
+def owned_file(path, create=True):
+    fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK |
+                 (os.O_CREAT if create else 0), 0o644)
+    with os.fdopen(fd, 'r+b', buffering=0) as stream:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+            raise ValueError('unsafe owner/type/link count in private staging: ' + path.name)
+        bound(path, fd)
+        yield stream
+        bound(path, fd)
+
+
+def metadata(path, value):
+    with owned_file(path) as stream:
+        stream.truncate(0); stream.write(value.encode()); os.fchmod(stream.fileno(), 0o644)
+
+
 def main():
     p = argparse.ArgumentParser(description='Install explicitly selected checksum-pinned PLINK reference members; never downloads all by default.')
     p.add_argument('action', choices=['list', 'install', 'verify'])
@@ -108,10 +139,26 @@ def main():
     lookup = {m['id']: m for m in data['members']}
     chosen = [lookup[key] for key in dict.fromkeys(a.member)]
     if a.dry_run:
-        print(json.dumps(dict(schema=1, members=chosen, download_bytes=sum(f['bytes'] for m in chosen for f in m['files']), catalog_sha256=digest(a.catalog)), indent=2)); return
+        total = sum(f['bytes'] for m in chosen for f in m['files'])
+        print(json.dumps(dict(schema=1, members=chosen, download_bytes=total, installed_payload_bytes=total,
+                              estimated_free_bytes=total + 16 * 1024**2,
+                              target=str(a.resource_root.absolute()) if a.resource_root else None,
+                              catalog_sha256=digest(a.catalog)), indent=2)); return
     if not a.resource_root or not a.resource_root.is_dir():
         p.error('--resource-root must be an existing actual host-bound directory')
-    root = a.resource_root.resolve()
+    logical = a.resource_root.absolute()
+    physical = logical.resolve(strict=True)
+    with ExitStack() as stack:
+        root_fd, root = dirfd(stack, physical)
+        def root_bound():
+            if logical.resolve(strict=True) != physical:
+                raise ValueError('resource root alias changed; no promotion')
+            bound(physical, root_fd)
+        root_bound()
+        install_or_verify(a, chosen, root, stack, root_bound)
+
+
+def install_or_verify(a, chosen, root, stack, root_bound):
     os.umask(0o022)
     # Validate every installed member, including those outside this selection.
     # An empty root is allowed only for an initial install; staging stays private.
@@ -123,8 +170,13 @@ def main():
             verify(m, target)
             print('VERIFIED ' + m['id']); continue
         lock = root / '.plink2-resources.lock'
-        fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'w') as handle:
+        root_bound()
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, 'r+b') as handle:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid() or st.st_mode & 0o077:
+                raise ValueError('unsafe lock owner, mode, type or link count')
+            bound(lock, fd)
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -139,61 +191,76 @@ def main():
             partial.mkdir(mode=0o700, exist_ok=True)
             if partial.stat().st_uid != os.getuid() or partial.stat().st_mode & 0o077:
                 raise ValueError('staging must be private and owned by this installer')
+            display_stage = a.resource_root / partial.name / 'member'
+            partial_path = partial
+            partial_fd, partial = dirfd(stack, partial_path)
+            bound(partial_path, partial_fd)
             if any(x.name != 'member' for x in partial.iterdir()):
                 raise ValueError('unexpected staging content; preserve legacy partial and use a new root')
             stage = partial / 'member'
             if stage.is_symlink():
                 raise ValueError('refusing symlink member staging')
             stage.mkdir(mode=0o700, exist_ok=True)
+            stage_path = stage
+            stage_fd, stage = dirfd(stack, stage_path)
+            def transaction_bound():
+                root_bound(); bound(lock, fd); bound(partial_path, partial_fd); bound(stage_path, stage_fd)
+            transaction_bound()
+            if os.fstat(stage_fd).st_uid != os.getuid() or os.fstat(stage_fd).st_mode & 0o022:
+                raise ValueError('unsafe member staging directory')
             allowed = {f['name'] for f in m['files']} | MARKERS
-            if any(x.is_symlink() or not x.is_file() or x.name not in allowed for x in stage.iterdir()):
+            if any(x.is_symlink() or not x.is_file() or x.name not in allowed or x.stat().st_nlink != 1 or x.stat().st_uid != os.getuid() for x in stage.iterdir()):
                 raise ValueError('unexpected staging content')
-            required = sum(f['bytes'] for f in m['files']) + 16 * 1024**2
+            required = sum(max(0, f['bytes'] - ((stage/f['name']).stat().st_size if (stage/f['name']).exists() else 0)) for f in m['files']) + 16 * 1024**2
             if shutil.disk_usage(root).free < required:
                 raise ValueError('insufficient disk space (needs member size plus 16 MiB safety margin)')
             for f in m['files']:
+                transaction_bound()
                 dst = stage / f['name']
                 if dst.exists() and dst.stat().st_size == f['bytes'] and digest(dst) == f['sha256']:
-                    dst.chmod(0o644)
+                    with owned_file(dst, False) as cached: os.fchmod(cached.fileno(), 0o644)
                     continue
                 if dst.exists() and dst.stat().st_size >= f['bytes']:
-                    raise ValueError('corrupt cached file; preserve evidence and use a new root: ' + str(dst))
+                    raise ValueError('corrupt cached file; preserve evidence and use a new root: ' + str(display_stage / f['name']))
                 print('FETCH ' + f['name'] + ' (partial retained on interruption)', flush=True)
                 if a.source_dir:
                     source = a.source_dir / f['name']
                     if source.is_symlink() or not source.is_file() or source.stat().st_size != f['bytes'] or digest(source) != f['sha256']:
                         raise ValueError('offline source checksum/size mismatch')
-                    with source.open('rb') as src:
-                        if dst.exists():
-                            with dst.open('rb') as old:
-                                for chunk in iter(lambda: old.read(1024 * 1024), b''):
-                                    if src.read(len(chunk)) != chunk:
-                                        raise ValueError('partial prefix mismatch; retained without overwrite')
-                        with dst.open('ab' if dst.exists() else 'xb') as out:
-                            shutil.copyfileobj(src, out, 1024 * 1024)
-                            out.flush(); os.fsync(out.fileno())
+                    with source.open('rb') as src, owned_file(dst) as out:
+                        for chunk in iter(lambda: out.read(1024 * 1024), b''):
+                            if src.read(len(chunk)) != chunk:
+                                raise ValueError('partial prefix mismatch; retained without overwrite')
+                        shutil.copyfileobj(src, out, 1024 * 1024)
+                        out.flush(); os.fsync(out.fileno())
                 else:
                     cmd = ['curl', '--fail', '--location', '--proto', '=https', '--proto-redir', '=https', '--retry', '2', '--connect-timeout', '30', '--speed-time', '60', '--speed-limit', '1024', '--continue-at', '-', '--output', str(dst), f['url']]
-                    rc = download(cmd)
+                    with owned_file(dst) as out:
+                        cmd[-2] = '/proc/self/fd/' + str(out.fileno())
+                        rc = download(cmd, (out.fileno(),))
                     if rc:
-                        raise ValueError('download failed exit=' + str(rc) + '; partial retained for resume at ' + str(stage))
+                        raise ValueError('download failed exit=' + str(rc) + '; partial retained for resume at ' + str(display_stage))
                 if dst.stat().st_size != f['bytes'] or digest(dst) != f['sha256']:
                     raise ValueError('download checksum mismatch; no install promoted')
-                dst.chmod(0o644)
-            (stage / 'receipt.json').write_text(json.dumps(m, indent=2) + '\n')
-            (stage / 'receipt.json').chmod(0o644)
+                with owned_file(dst, False) as complete: os.fchmod(complete.fileno(), 0o644)
+            transaction_bound()
+            metadata(stage / 'receipt.json', json.dumps(m, indent=2) + '\n')
             # Retry may rebuild markers, never delete installed members or payloads.
             sums = ''.join(digest(stage / name) + '  ' + name + '\n'
                            for name in sorted({'receipt.json'} | {f['name'] for f in m['files']}))
-            (stage / 'SHA256SUMS').write_text(sums)
-            (stage / 'READY').write_text(digest(stage / 'SHA256SUMS') + '\n')
-            for name in MARKERS:
-                (stage / name).chmod(0o644)
-            verify(m, stage)
-            stage.chmod(0o755)
-            promote(stage, target)
-            partial.rmdir()
-            print('INSTALLED ' + str(target))
+            metadata(stage / 'SHA256SUMS', sums)
+            metadata(stage / 'READY', digest(stage / 'SHA256SUMS') + '\n')
+            transaction_bound(); verify(m, stage_path); os.fchmod(stage_fd, 0o755)
+            # A pending signal may report interruption after commit, but never
+            # between publishing the complete member and retiring its owned shell.
+            blocked = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP})
+            try:
+                transaction_bound(); promote(stage_path, target)
+                root_bound(); bound(target, stage_fd); bound(partial_path, partial_fd)
+                partial_path.rmdir()  # empty, identity-checked; never recurse
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+            print('INSTALLED ' + str(a.resource_root / m['id']))
 
 if __name__ == '__main__':
     try:
@@ -203,6 +270,6 @@ if __name__ == '__main__':
     except Interrupted as e:
         print('plink2-resources: interrupted; partial retained, old members unchanged', file=sys.stderr)
         sys.exit(128 + e.signum)
-    except (ValueError, KeyError, OSError) as e:
+    except (ValueError, KeyError, TypeError, RuntimeError, OSError) as e:
         print('plink2-resources: ERROR: ' + str(e), file=sys.stderr)
         sys.exit(1)

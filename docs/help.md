@@ -1,4 +1,4 @@
-plink2 2.0.0-b.1.2-r1
+plink2 2.0.0-b.1.3-r1
 
 Purpose: Genotype conversion, QC, allele frequencies, PCA and association analysis.
 
@@ -13,6 +13,7 @@ Usage:
   taf-plink2 ldsc --h2 trait.sumstats --ref-ld ref --w-ld weights --out h2
   taf-plink2 mtag --sumstats trait1,trait2 --ldscore ref.ldscore --out joint
   taf-plink2 pgen_compress cohort.bed converted.pgen SAMPLE_COUNT
+  taf-plink2 -- --gene-report results.tsv genes.ranges --out genes
 
 Inputs and options:
   --pfile PREFIX     Reads PREFIX.pgen/.pvar/.psam; add vzs for .pvar.zst.
@@ -39,16 +40,16 @@ Optional reference resources (no default download):
   taf-plink2 plink2-resources list
   taf-plink2 plink2-resources install \
     --member hgdp-grch38-chry-noannot-20260930 --dry-run
-  Prepare a persistent directory, then run from its parent:
-  mkdir -p plink2-resources
-  TAFFISH_PLINK2_RESOURCE_AUTO_MOUNT=0 taf-plink2 plink2-resources install \
-    --member hgdp-grch38-chry-noannot-20260930 --resource-root plink2-resources
+  In a writable working directory, prepare a persistent root and choose one backend:
+  ref=hgdp-grch38-chry-noannot-20260930; mkdir -p plink2-resources
+  TAFFISH_CONTAINER_BACKEND=docker TAFFISH_PLINK2_RESOURCE_AUTO_MOUNT=0 taf-plink2 plink2-resources install --member "$ref" --resource-root plink2-resources
+  TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PLINK2_RESOURCE_AUTO_MOUNT=0 taf-plink2 plink2-resources install --member "$ref" --resource-root plink2-resources
+  TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_PLINK2_RESOURCE_AUTO_MOUNT=0 taf-plink2 plink2-resources install --member "$ref" --resource-root plink2-resources
   The same command verifies/skips a complete install. HTTP resume needs Range;
   a checksum mismatch fails closed. --source-dir DIR uses exact offline files.
-  Atomic-rename unsupported (e.g. Docker Desktop gRPC FUSE)? Partial is retained:
-  retry the same install with TAFFISH_CONTAINER_BACKEND=podman or on native Linux.
-  Docker can then verify/read the prepared root; never delete old resources.
-  Personal root: ~/.local/share/taffish/resources/plink2
+  If the filesystem rejects no-replace rename, retry on a supporting shared mount
+  or Podman/native Linux. Preserve the partial; never delete an old resource.
+  Personal root: ${TAFFISH_USER_HOME:-$HOME/.local/share/taffish}/resources/plink2
   Shared root: /usr/local/share/taffish/resources/plink2 (admin prepares once).
 
 Read a prepared root (automatic mounts are read-only):
@@ -74,10 +75,9 @@ Read a prepared root (automatic mounts are read-only):
   and --psam /references/MEMBER/hgdp_chrY.psam (replace MEMBER with the ID).
 
 Immediate notes:
-  Tagged beta 1.2, not PLINK 1.9. PCA/GRM now reject very-low-MAF variants;
+  --gene-report accepts named contigs; --make-set keeps an absent contig's empty set.
+  Use --strict-extra-chr to reject nonstandard contigs. For very-low-MAF PCA/GRM,
   --grm-maf explicitly filters them. Choose thresholds appropriate to your data.
-  PGEN does not preserve genotype-probability triplets, read depths or quality.
-  Choose reference callset/build explicitly; chrY is not a genome.
   Run from a writable project directory; missing local input does not download.
 
 More help:

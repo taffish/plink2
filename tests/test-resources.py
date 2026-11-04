@@ -31,9 +31,12 @@ with tempfile.TemporaryDirectory(prefix='plink2-resource-test-') as td:
     partial=root/('.partial-'+key); partial.mkdir(mode=0o700)
     stage=partial/'member'; stage.mkdir(mode=0o700)
     (stage/'tiny.txt').write_bytes(payload)
-    lock=open(root/'.plink2-resources.lock','w'); fcntl.flock(lock,fcntl.LOCK_EX)
+    lock=open(root/'.plink2-resources.lock','w'); os.fchmod(lock.fileno(),0o600); fcntl.flock(lock,fcntl.LOCK_EX)
     run('lock-refusal',['install',*args],1,'locked')
     lock.close()
+    lockpath=root/'.plink2-resources.lock'; lockpath.chmod(0o644)
+    run('permissive-lock-refusal',['install',*args],1,'unsafe lock')
+    lockpath.chmod(0o600)
     run('verified-cache-promote',['install',*args],marker='INSTALLED')
     target=root/'tiny-v1'
     assert target.stat().st_mode & 0o777 == 0o755
@@ -84,7 +87,17 @@ with tempfile.TemporaryDirectory(prefix='plink2-resource-test-') as td:
         else:
             run('resume-idempotent-'+label,['install',*extra],marker='VERIFIED')
             assert not part.exists()
-    # 并发外部创建的空目标也不可覆盖。
+    # A re-signed local receipt may not impersonate a reserved packaged member.
+    fixed=json.loads((Path(helper).resolve().parent/'resources.json').read_text())['members'][0]['id'] if (Path(helper).resolve().parent/'resources.json').is_file() else json.loads((Path(helper).resolve().parents[1]/'src/resources.json').read_text())['members'][0]['id']
+    forged=dict(m,id=fixed); foreign=t/'forged.json';foreign.write_text(json.dumps(dict(schema=1,members=[forged])))
+    run('reserved-id',['install','--catalog',str(foreign),'--member',fixed,'--dry-run'],1,'reserved official')
+    for node in ('tiny.txt','receipt.json','READY','SHA256SUMS'):
+        hazard=t/('hardlink-'+node);hazard.mkdir()
+        slot=hazard/('.partial-'+key);slot.mkdir(mode=0o700);stage=slot/'member';stage.mkdir(mode=0o700)
+        outside=t/('sentinel-'+node);outside.write_bytes(b'keep me');os.link(outside,stage/node)
+        run('hardlink-'+node,['install','--catalog',str(catalog),'--resource-root',str(hazard),'--member','tiny-v1','--source-dir',str(source)],1,'unexpected staging')
+        assert outside.read_bytes()==b'keep me' and not (hazard/m['id']).exists()
+    # A concurrent empty destination must never be replaced.
     import importlib.machinery
     mod=importlib.machinery.SourceFileLoader('resources',helper).load_module()
     a=t/'promotion'; b=t/'existing'; a.mkdir(); b.mkdir(); (a/'keep').write_text('x')

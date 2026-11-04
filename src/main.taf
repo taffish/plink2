@@ -9,7 +9,7 @@ taf_plink2_mount() {
     esac
     taf_p_root="${TAFFISH_PLINK2_RESOURCE_PATH:-}"
     if test "${TAFFISH_PLINK2_RESOURCE_PATH+x}" != x; then
-        for taf_p_path in "${HOME}/.local/share/taffish/resources/plink2" /usr/local/share/taffish/resources/plink2 /opt/taffish/resources/plink2; do
+        for taf_p_path in "${TAFFISH_USER_HOME:-$HOME/.local/share/taffish}/resources/plink2" "${TAFFISH_SYSTEM_HOME:-/usr/local/share/taffish}/resources/plink2" /opt/taffish/resources/plink2; do
             if test -e "$taf_p_path" || test -L "$taf_p_path"; then taf_p_root="$taf_p_path"; break; fi
         done
         if test -z "$taf_p_root"; then printf -- '--env=TAFFISH_ENV=TAFFISH'; return; fi
@@ -36,5 +36,5 @@ taf_plink2_mount() {
         printf -- '--volume=%s:/references:ro' "$taf_p_root"
     fi
 }
-<taf-app:container:ghcr.io/taffish/plink2:2.0.0-b.1.2-r1$@[docker/podman: "$(taf_plink2_mount docker)"][apptainer: "$(taf_plink2_mount apptainer)"]>
+<taf-app:container:ghcr.io/taffish/plink2:2.0.0-b.1.3-r1$@[docker/podman: "$(taf_plink2_mount docker)"][docker: --user=$(id -u):$(id -g)][podman: --userns=keep-id --user=$(id -u):$(id -g)][apptainer: "$(taf_plink2_mount apptainer)"]>
 plink2 ::*ARGV*::

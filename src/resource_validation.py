@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlsplit
+from functools import lru_cache
 
 MARKERS = {"receipt.json", "SHA256SUMS", "READY"}
 
@@ -40,7 +42,9 @@ def validate_member(member):
                 or name in names or name in MARKERS):
             raise ValueError("invalid or duplicate filename")
         names.add(name)
-        if (not isinstance(item.get("url"), str) or not item["url"].startswith("https://")
+        url = urlsplit(item.get("url", "")) if isinstance(item.get("url"), str) else None
+        if (not url or url.scheme != "https" or not url.hostname or url.username is not None
+                or url.password is not None or any(ord(c) <= 32 or ord(c) == 127 for c in item["url"])
                 or not isinstance(item.get("sha256"), str)
                 or not re.fullmatch("[0-9a-f]{64}", item["sha256"])):
             raise ValueError("HTTPS URL and exact SHA256 required")
@@ -48,7 +52,27 @@ def validate_member(member):
             raise ValueError("positive fixed byte count required")
 
 
+@lru_cache(maxsize=1)
+def builtin():
+    path = Path(__file__).resolve().with_name("resources.json")
+    return {m["id"]: m for m in parse_catalog(path)["members"]}
+
+
+def check_identity(member):
+    validate_member(member)
+    reserved = builtin().get(member["id"])
+    if reserved is not None and reserved != member:
+        raise ValueError("receipt/catalog differs from reserved official member: " + member["id"])
+
+
 def load_catalog(path):
+    data = parse_catalog(path)
+    for member in data["members"]:
+        check_identity(member)
+    return data
+
+
+def parse_catalog(path):
     data = json.loads(path.read_text())
     if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("members"), list):
         raise ValueError("expected schema=1 and members array")
@@ -62,7 +86,7 @@ def load_catalog(path):
 
 
 def verify(member, target, markers=True, installed=False):
-    validate_member(member)
+    check_identity(member)
     if target.is_symlink() or not target.is_dir():
         raise ValueError("not a regular installed member directory")
     if installed and target.name != member["id"]:
@@ -111,6 +135,6 @@ if __name__ == "__main__":
         if len(sys.argv) != 2:
             raise ValueError("expected exactly one resource root")
         verify_root(Path(sys.argv[1]))
-    except (ValueError, OSError) as error:
+    except (ValueError, TypeError, KeyError, OSError) as error:
         print("plink2-resource-validation: " + str(error), file=sys.stderr)
         sys.exit(1)

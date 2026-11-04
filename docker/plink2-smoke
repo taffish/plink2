@@ -26,15 +26,15 @@ run() { stage=$1; shift; "$@" > "$stage.log" 2>&1; }
 case "$mode" in
 identity)
     stage=identity
-    grep -Fx 'PLINK 2.0 2.0.0-b.1.2' /opt/plink2/share/doc/plink2/source.txt
-    grep -Fx 'SHA256: cae10bba9c470c1adb336d8871f1ca071b9e57e2bf6c86677c208184c7dc4a42' /opt/plink2/share/doc/plink2/source.txt
+    grep -Fx 'PLINK 2.0 2.0.0-b.1.3' /opt/plink2/share/doc/plink2/source.txt
+    grep -Fx 'SHA256: e36dde2aad1f4b8980c8454f4b6a744016a1e4298eef8c130ffd433d92eaec23' /opt/plink2/share/doc/plink2/source.txt
     for f in COPYING COPYING.LESSER simde-COPYING libdeflate-COPYING zstd-COPYING zstd-LICENSE LICENSE.QD; do
         test -s "/opt/plink2/share/licenses/plink2/$f"
     done
     ;;
 interface)
     run version plink2 --version
-    grep -Fx 'PLINK v2.0.0-b.1.2 64-bit (24 Oct 2026)' version.log
+    grep -Fx 'PLINK v2.0.0-b.1.3 64-bit (31 Oct 2026)' version.log
     run help plink2 --help
     for opt in --make-pgen --glm --pca --hardy --export; do grep -F -- "$opt" help.log >/dev/null; done
     run subset-version vcf_subset --version
@@ -263,6 +263,33 @@ assert counts == {'s1':0,'s2':1,'s3':1,'s4':1}, (cols, rows)
 assert all(int(r[cols.index('OBS_CT')]) == 3 for r in rows[1:])
 assert 'long_'+('x'*6000) in Path('full.vmiss').read_text()
 PY
+    ;;
+beta-contigs)
+    stage=contig-fixture
+    python3 - <<'PY'
+from pathlib import Path
+left='q'+'x'*14998+'A'
+right=left[:-1]+'T'
+Path('ranges').write_text(f'{left} 1 100 geneA\n{right} 1 100 geneB\nctgEmpty 1 100 none\n')
+Path('report').write_text(f'#CHROM\tPOS\tID\tP\n{left}\t10\talpha\tNA\n{right}\t12\tbeta\t0.25\nunmatched\t21\tomit\t0.1\n')
+Path('sets').write_text('1 1 25 present\nctgAbsent 1 25 empty\n')
+Path('small.vcf').write_text('##fileformat=VCFv4.2\n##contig=<ID=1,length=30>\n##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\ts2\n1\t10\tv1\tA\tG\t.\tPASS\t.\tGT\t0/0\t0/1\n')
+PY
+    run report plink2 --gene-report report ranges --out gr --memory 640 --threads 1
+    run import plink2 --vcf small.vcf --make-pgen --out tiny --memory 640 --threads 1
+    run sets plink2 --pfile tiny --make-set sets --write-set --out ms --memory 640 --threads 1
+    stage=contig-oracles
+    python3 - <<'PY'
+from pathlib import Path
+rows=[r.split('\t') for r in Path('gr.gene.report').read_text().splitlines()]
+cols=[c.lstrip('#') for c in rows[0]]
+result=[(r[cols.index('GENE')],r[cols.index('CHROM')],r[cols.index('ID')],r[cols.index('P')]) for r in rows[1:]]
+assert len(result)==2 and {(g,len(ch),ch[-1],i,p) for g,ch,i,p in result}=={('geneA',15000,'A','alpha','NA'),('geneB',15000,'T','beta','0.25')}
+assert {tuple(x.splitlines()) for x in Path('ms.set').read_text().strip().split('\n\n')}=={('empty','END'),('present','v1','END')}
+PY
+    stage=strict-extra
+    rc=0; plink2 --strict-extra-chr --gene-report report ranges --out strict --memory 640 > strict.log 2>&1 || rc=$?
+    test "$rc" -ne 0; grep -F 'Error' strict.log >/dev/null; test ! -s strict.gene.report
     ;;
 resources)
     run resource-help plink2-resources --help

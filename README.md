@@ -1,28 +1,28 @@
 # plink2
 
-`plink2` packages the tagged PLINK 2.0 beta 1.2 for TAFFISH.
+`plink2` packages the tagged PLINK 2.0 beta 1.3 for TAFFISH.
 
 Package identity:
 
 - name: `plink2`
 - command: `taf-plink2`
 - kind: `tool`
-- version: `2.0.0-b.1.2-r1`
-- image: `ghcr.io/taffish/plink2:2.0.0-b.1.2-r1`
+- version: `2.0.0-b.1.3-r1`
+- image: `ghcr.io/taffish/plink2:2.0.0-b.1.3-r1`
 - license: Apache-2.0 for TAFFISH packaging
-- upstream tag: `v2.0.0-b.1.2`
-- runtime: `PLINK v2.0.0-b.1.2`, `vcf_subset v1.1.0`, `ldsc (plink-ng) v0.1`,
+- upstream tag: `v2.0.0-b.1.3`
+- runtime: `PLINK v2.0.0-b.1.3`, `vcf_subset v1.1.0`, `ldsc (plink-ng) v0.1`,
   `mtag (plink-ng) v0.1`, and same-tag `pgen_compress`
 - upstream: <https://www.cog-genomics.org/plink/2.0/>
 
 ## What This App Packages
 
 This app builds PLINK 2.0 from the official `chrchang/plink-ng` source tag
-`v2.0.0-b.1.2`, released on 25 October 2026 (runtime date: 24 October).
+`v2.0.0-b.1.3`, released on 31 October 2026 (UTC; runtime date: 31 October).
 The default command is `plink2`; the same source tree supplies `vcf_subset`,
 `ldsc`, `mtag` and `pgen_compress`.
 
-This updates tagged beta 1.0 to beta 1.2. GitHub marks the Release
+This updates tagged beta 1.2 to beta 1.3. GitHub marks the Release
 `draft=false, prerelease=false`, but upstream still calls PLINK 2 beta:
 this is an official versioned beta release, not a final stable-version claim.
 On 25 October 2026 the maintainer approved routine tracking of official,
@@ -32,11 +32,7 @@ outside that policy. Each successor still requires identity, compatibility and
 full packaging checks; the policy does not waive failures or authorize publishing.
 No upstream algorithm/source patch is applied.
 
-Beta 1.1 fixes LD-score window handling and show-tags output-buffer corruption;
-beta 1.2 fixes reduced-column missingness, multiallelic linear-batch covariate
-output and several very-long-identifier/allele paths, and restores multiallelic
-multinomial GLM support. See the official
-[beta 1.2 notes](https://github.com/chrchang/plink-ng/releases/tag/v2.0.0-b.1.2).
+Beta 1.3 accepts nonstandard contigs in `--gene-report` and writes missing p-values as `NA`; ranges on absent nonstandard contigs in `--make-set` define empty sets. Add `--strict-extra-chr` to reject them. The new Makefiles honor more caller-supplied compiler/linker flags. In the default 64-bit `ldsc` build, `utils/ldsc/Makefile` still assigns `CXXFLAGS = -std=c++17` and discards the environment's C++ flags. The other three tested targets preserve them. This image uses upstream's portable defaults, not a custom `CXXFLAGS` policy. See the [official beta 1.3 release](https://github.com/chrchang/plink-ng/releases/tag/v2.0.0-b.1.3).
 
 Compatibility changes include low-MAF checks for PCA/GRM (`--grm-maf` makes
 filtering explicit), stronger allele-uniqueness validation and new output/merge
@@ -87,7 +83,7 @@ SSE4.2 instructions while still using OpenBLAS/LAPACK for linear algebra.
 
 Install the published package through your usual TAFFISH workflow. From a source
 checkout, `taf check` and `taf build` generate
-`target/taf-plink2-v2.0.0-b.1.2-r1`; building a local candidate is not publishing.
+`target/taf-plink2-v2.0.0-b.1.3-r1`; building a local candidate is not publishing.
 
 Access upstream help and version:
 
@@ -247,8 +243,10 @@ installation and verification of a custom member. Resolve the scientific callset
 and resource terms first; pin each source independently. Missing SHA256, sizes
 and license statements are rejected. No implicit `all`, live `latest`, fallback
 or silent checksum refresh. Bundled hashes are TAFFISH's 2026-09-30 observations,
-not claimed upstream-published checksums. Data download from official Dropbox
+not claimed upstream-published checksums. The built-in ID is reserved: custom catalogs and installed receipts cannot redefine its files, identity or terms. Data download from official Dropbox
 links and are not redistributed in the image.
+
+Automatic discovery checks the personal prefix (`TAFFISH_USER_HOME` or `~/.local/share/taffish`), the site prefix (`TAFFISH_SYSTEM_HOME` or `/usr/local/share/taffish`), then `/opt/taffish/resources/plink2`. A broken higher-priority root fails closed.
 
 The root must exist and be a persistent host directory (working-directory bind
 or explicit writable bind). Installation uses a root lock, private deterministic
@@ -273,8 +271,7 @@ relaxing the pinned SHA/size; mismatched prefixes are retained and rejected.
 Corruption fails closed. No destructive `--force`: preserve a damaged root for
 inspection and install into a new root; directory existence alone never passes.
 
-Personal root: `~/.local/share/taffish/resources/plink2`. Site alternatives:
-`/usr/local/share/taffish/resources/plink2` or `/opt/taffish/resources/plink2`.
+The personal root is `${TAFFISH_USER_HOME}/resources/plink2` when that base is set; otherwise it defaults to `~/.local/share/taffish/resources/plink2`. For site discovery, `${TAFFISH_SYSTEM_HOME:-/usr/local/share/taffish}/resources/plink2` is checked first, then `/opt/taffish/resources/plink2`.
 An administrator prepares the site root and installs once; member directories
 are 0755, files 0644. Ensure all parents are traversable. Only the installer needs
 write access; ordinary users verify/read via a read-only bind. This helper never
@@ -282,7 +279,7 @@ changes system permissions or installs into site directories automatically.
 
 Discovery exposes only integrity-marked managed roots, not arbitrary project
 genotypes. Priority is explicit `TAFFISH_PLINK2_RESOURCE_PATH`, then the personal
-root, then `/usr/local/share`, then `/opt/taffish`. An existing but invalid root
+root, then the site base, then `/opt/taffish/resources/plink2`. An existing but invalid root
 fails closed without searching lower priorities. A partial family is acceptable
 only when every installed member passes its recorded inventory/checksums; it
 does not imply the requested scientific member exists. Symlinks for the root are
@@ -339,8 +336,7 @@ taf-plink2 -- --zst-decompress /references/hgdp-grch38-chry-noannot-20260930/hgd
 taf-plink2 -- --pgen hgdp_chrY.pgen --pvar /references/hgdp-grch38-chry-noannot-20260930/hgdp_chrY.pvar.zst --psam /references/hgdp-grch38-chry-noannot-20260930/hgdp_chrY.psam --freq --out reference-freq
 ```
 
-For Docker output ownership, add `--user UID:GID` using your numeric IDs;
-rootless Podman can use `--userns keep-id`; Apptainer uses the ordinary caller.
+Docker uses the invoking numeric UID:GID, Podman uses keep-id and the same UID:GID, and Apptainer uses the ordinary caller.
 An administrator can separately prepare an uncompressed derived PGEN with its
 own provenance/hash; do not insert it into the immutable fixed member directory.
 
@@ -348,12 +344,12 @@ own provenance/hash; do not insert it into the immutable fixed member directory.
 
 - Upstream repository: <https://github.com/chrchang/plink-ng>
 - Upstream documentation: <https://www.cog-genomics.org/plink/2.0/>
-- Upstream tag: `v2.0.0-b.1.2`
-- Upstream commit: `cc2c95e61c509d49aaf884d2ec0956a921770745`
+- Upstream tag: `v2.0.0-b.1.3`
+- Upstream commit: `54ade82f3d878af8d6bc0d151cd86d13b095fe79`
 - Source archive:
-  `https://github.com/chrchang/plink-ng/archive/refs/tags/v2.0.0-b.1.2.tar.gz`
+  `https://github.com/chrchang/plink-ng/archive/refs/tags/v2.0.0-b.1.3.tar.gz`
 - Source SHA256:
-  `cae10bba9c470c1adb336d8871f1ca071b9e57e2bf6c86677c208184c7dc4a42`
+  `e36dde2aad1f4b8980c8454f4b6a744016a1e4298eef8c130ffd433d92eaec23`
 - Debian 12 slim base index:
   `sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251`
 
@@ -410,51 +406,9 @@ and a two-trait MTAG path with finite outputs. They do not substitute for large
 cohort or estimator-validation studies. All these checks run at runtime, not
 as fragile performance/numerical gates in the Docker build.
 
-Current b.1.2-r1 runtime validation completed on 25 October 2026. No beta 1.0
-PASS is reused as beta 1.2 evidence. The new `beta-missing` regression compares complete
-and reduced-column sample missingness against explicit synthetic counts and
-checks a 6,005-character variant ID survives the report.
+The beta 1.3 `beta-contigs` checks use generated data: two long chromosome names differing at the last character, missing and numeric p-values, an absent-contig empty set and strict-mode rejection. Validation also exercises the exact executable and frozen wrapper on each supported backend, resource identity, actual bind mounts, interrupted installs, recovery and idempotence. No production cohort analysis or scientific accuracy claim is made.
 
-| Native environment | Exact offline smoke | Real wrapper / resources |
-| --- | --- | --- |
-| xjp amd64 Docker | 36 normal + 36 non-root read-only | 52 checks; 84 signal/recovery/idempotency receipts |
-| xjp amd64 Podman | 36 normal + 36 non-root read-only | 52 checks; 84 signal/recovery/idempotency receipts |
-| xjp amd64 Apptainer | 36 on the same OCI converted to a read-only SIF | 52 checks; 84 signal/recovery/idempotency receipts |
-| macOS ARM64 Docker VM | 36 normal + 36 non-root read-only | 51 Docker checks plus 2 explicitly recorded Podman preparation calls; gRPC FUSE install refusal and Docker read-only reuse verified |
-| macOS ARM64 Podman VM | 36 normal + 36 non-root read-only | 52 checks; 36 signal receipts covering lock, pre-promotion and child-allocation windows |
-
-The Docker/macOS row does **not** claim direct resource installation or signal
-recovery on gRPC FUSE; use the preparation fallback above. The other four signal
-windows were not separately rerun on ARM64 Podman. Full seven-window coverage
-is from native xjp, not extrapolated to those untested combinations.
-All five axes also passed ordinary-user directory/permission negative controls,
-final image-source identity, expected failure diagnostics, and the unchanged
-official GLM linear-batch regression. Resource-unit tests run inside the actual
-wrapper, including Docker's supported container scratch filesystem.
-
-An additional 41 xjp receipts cover fixed official **software source** HTTPS
-downloads, empty/prefix partial recovery, idempotency, administrator-once
-installation and three-backend read-only reuse. GitHub refused Range with curl
-exit 33; the existing prefix survived and recovery used the exact verified
-offline source, not a claim of successful online continuation. The isolated
-Podman online fixture used slirp4netns after pasta rejected its private namespace;
-all ordinary smoke remained offline. No host networking/security setting changed.
-
-Final Docker inspect sizes: amd64 191,924,240 bytes (about 183 MiB),
-ARM64 194,346,388 bytes (about 185 MiB). `/opt/plink2` is 7.3/6.4 MiB;
-the remaining main cost is Debian/Python/OpenBLAS/LAPACK runtime libraries.
-The multi-stage final image has no compiler or source tree; APT indexes and
-download caches are cleared. Installed package lists and full layer history were
-recorded; they are not dependency locks.
-
-ARM64 Apptainer is not separately validated. No production reference-family
-download, real-cohort scientific correctness or production site deployment is
-claimed. Host-side discovery contract tests and actual read-only backend binds
-are recorded separately from production system deployment.
-
-The Action is byte-identical to fresh `taf new -d -t` output and is unchanged.
-Publication, public CI/GHCR/Index success and scientific acceptance are separate
-gates; this update task does not publish.
+The final image excludes compilers, source trees and APT caches. Native engine sizes and release verification are recorded in the release notes. Public CI, GHCR and Index results are post-publication checks.
 
 ## License and Citation
 

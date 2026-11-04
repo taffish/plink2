@@ -1,15 +1,16 @@
 FROM debian:12-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
-ARG PLINK2_VERSION=2.0.0-b.1.2
-ARG PLINK2_TAG=v2.0.0-b.1.2
-ARG PLINK2_SHA256=cae10bba9c470c1adb336d8871f1ca071b9e57e2bf6c86677c208184c7dc4a42
+ARG PLINK2_VERSION=2.0.0-b.1.3
+ARG PLINK2_COMMIT=54ade82f3d878af8d6bc0d151cd86d13b095fe79
+ARG PLINK2_TAG=v2.0.0-b.1.3
+ARG PLINK2_SHA256=e36dde2aad1f4b8980c8454f4b6a744016a1e4298eef8c130ffd433d92eaec23
 
 # The base digest does not freeze live APT repositories. Revisions may disappear.
 # Diagnose transport/index/removal separately; new inputs require both native builds
 # and offline smoke plus real-wrapper verification against official Debian sources.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::Retries=4 update \
+ && apt-get -o Acquire::Retries=4 install -y --no-install-recommends \
       ca-certificates \
       curl \
       build-essential \
@@ -25,14 +26,14 @@ WORKDIR /tmp/plink2-build
 # removal and corruption; accept old bytes only from a trusted matching copy. New
 # source needs reviewed identity/licenses and full testing, never bypassed hashes.
 RUN set -eux; \
-    curl -fsSL "https://github.com/chrchang/plink-ng/archive/refs/tags/${PLINK2_TAG}.tar.gz" -o plink2.tar.gz; \
+    curl --retry 4 --retry-all-errors --connect-timeout 20 -fsSL "https://codeload.github.com/chrchang/plink-ng/tar.gz/refs/tags/${PLINK2_TAG}" -o plink2.tar.gz; \
     echo "${PLINK2_SHA256}  plink2.tar.gz" | sha256sum -c -; \
     tar -xzf plink2.tar.gz; \
     src="plink-ng-${PLINK2_VERSION}/2.0"; \
-    make -C "$src/build_dynamic" -j"$(nproc)" SFX=; \
-    make -C "$src/utils/vcf_subset" -j"$(nproc)" SFX=; \
-    make -C "$src/utils/ldsc" -j"$(nproc)" SFX=; \
-    make -C "$src/utils/mtag" -j"$(nproc)" SFX=; \
+    make -C "$src/build_dynamic" -j"$(nproc | awk '{print ($1>4?4:$1)}')" SFX=; \
+    make -C "$src/utils/vcf_subset" -j"$(nproc | awk '{print ($1>4?4:$1)}')" SFX=; \
+    make -C "$src/utils/ldsc" -j"$(nproc | awk '{print ($1>4?4:$1)}')" SFX=; \
+    make -C "$src/utils/mtag" -j"$(nproc | awk '{print ($1>4?4:$1)}')" SFX=; \
     mkdir -p /opt/plink2/bin /opt/plink2/share/doc/plink2 /opt/plink2/share/licenses/plink2; \
     cp "$src/build_dynamic/plink2" /opt/plink2/bin/plink2; \
     cp "$src/utils/vcf_subset/vcf_subset" /opt/plink2/bin/vcf_subset; \
@@ -48,7 +49,7 @@ RUN set -eux; \
     cp "$src/include/LICENSE.QD" /opt/plink2/share/licenses/plink2/LICENSE.QD; \
     { \
       echo "PLINK 2.0 ${PLINK2_VERSION}"; \
-      echo "Tag: ${PLINK2_TAG}"; \
+      echo "Tag: ${PLINK2_TAG}"; echo "Commit: ${PLINK2_COMMIT}"; \
       echo "Source: https://github.com/chrchang/plink-ng/archive/refs/tags/${PLINK2_TAG}.tar.gz"; \
       echo "SHA256: ${PLINK2_SHA256}"; \
       echo "Build: 2.0/build_dynamic plink2 plus 2.0/utils/{vcf_subset,ldsc,mtag}"; \
@@ -70,8 +71,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # Final-stage APT is also live, not a complete input lock; apply the same checks.
 # Published identities stay immutable; repairs require a successor.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::Retries=4 update \
+ && apt-get -o Acquire::Retries=4 install -y --no-install-recommends \
       ca-certificates \
       bash \
       curl \
@@ -91,53 +92,29 @@ COPY --from=builder /opt/plink2 /opt/plink2
 # Never refresh hashes on failure. Use trusted matching --source-dir bytes, or
 # review a new catalog identity and repeat the complete resource tests.
 COPY docker/plink2-resources /opt/plink2/bin/plink2-resources
-COPY src/resource_validation.py /opt/plink2/bin/resource_validation.py
-COPY docker/resources.json /opt/plink2/share/resources.json
+COPY --chmod=0644 src/resource_validation.py /opt/plink2/bin/resource_validation.py
+COPY --chmod=0644 src/resources.json /opt/plink2/share/resources.json
+RUN ln -s ../share/resources.json /opt/plink2/bin/resources.json
 COPY docker/plink2-smoke /opt/plink2/bin/plink2-smoke
 
 RUN chmod 0755 /opt/plink2/bin/plink2-resources /opt/plink2/bin/plink2-smoke
 
-RUN set -eux; \
-    ln -s /opt/plink2/bin/plink2 /usr/local/bin/plink2; \
-    ln -s /opt/plink2/bin/vcf_subset /usr/local/bin/vcf_subset; \
-    ln -s /opt/plink2/bin/ldsc /usr/local/bin/ldsc; \
-    ln -s /opt/plink2/bin/mtag /usr/local/bin/mtag; \
-    ln -s /opt/plink2/bin/pgen_compress /usr/local/bin/pgen_compress; \
-    test -x /opt/plink2/bin/pgen_compress; \
-    plink2 --version 2>&1 | grep -Fx "PLINK v2.0.0-b.1.2 64-bit (24 Oct 2026)" >/dev/null; \
-    ldsc --version 2>&1 | grep -Fx "ldsc (plink-ng) v0.1" >/dev/null; \
-    mtag --version 2>&1 | grep -Fx "mtag (plink-ng) v0.1" >/dev/null; \
-    plink2 --help 2>&1 | grep -F -- "--make-pgen" >/dev/null; \
-    vcf_subset --version 2>&1 | grep -F "vcf_subset v1.1.0" >/dev/null; \
-    vcf_subset --help 2>&1 | grep -F "Usage: vcf_subset" >/dev/null; \
-    vcf_subset --help 2>&1 | grep -F -- "--extract" >/dev/null; \
-    vcf_subset --help 2>&1 | grep -F -- "--exclude" >/dev/null; \
-    tmp=/tmp/taf-plink2-build-check; \
-    rm -rf "$tmp"; \
-    mkdir -p "$tmp"; \
-    cd "$tmp"; \
-    plink2 --dummy 8 12 --make-pgen --out tiny > dummy.log 2>&1; \
-    test -s tiny.pgen; \
-    test -s tiny.psam; \
-    test -s tiny.pvar; \
-    plink2 --pfile tiny --freq --out freq > freq.log 2>&1; \
-    test -s freq.afreq; \
-    grep -F "#CHROM" freq.afreq >/dev/null; \
-    printf '%s\n' '##fileformat=VCFv4.2' '##contig=<ID=chr1,length=1000>' '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">' '#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	s1	s2' 'chr1	10	rs1	A	G	50	PASS	.	GT	0/0	0/1' > tiny.vcf; \
-    vcf_subset --in tiny.vcf --out keep.vcf --indv s2 > vcf_subset.log 2>&1; \
-    test -s keep.vcf; \
-    grep "^#CHROM" keep.vcf | grep -F "s2" >/dev/null; \
-    if grep "^#CHROM" keep.vcf | grep -F "s1"; then exit 1; fi; \
-    cd /; \
-    rm -rf "$tmp"; \
-    ldd "$(command -v plink2)" > /tmp/plink2-ldd.txt; \
-    grep -F "libopenblas" /tmp/plink2-ldd.txt >/dev/null; \
-    grep -F "liblapack" /tmp/plink2-ldd.txt >/dev/null; \
-    grep -F "libz.so" /tmp/plink2-ldd.txt >/dev/null; \
-    if grep -F "not found" /tmp/plink2-ldd.txt; then exit 1; fi
+# Only stable executable identity and a tiny PGEN belong in the image build.
+# Keep exit status independent of output; full help, ABI and numerical checks
+# run on each native candidate after the build, not in a QEMU pipeline.
+RUN set -eu; \
+    for cmd in plink2 vcf_subset ldsc mtag pgen_compress; do \
+      test -x "/opt/plink2/bin/$cmd"; ln -s "/opt/plink2/bin/$cmd" "/usr/local/bin/$cmd"; \
+    done; \
+    tmp="$(mktemp -d)"; cd "$tmp"; \
+    plink2 --version > version.txt; \
+    grep -E '^PLINK v2[.]0[.]0-b[.]1[.]3( |$)' version.txt >/dev/null; \
+    plink2 --dummy 8 12 --threads 1 --memory 640 --make-pgen --out tiny > build.log; \
+    for f in tiny.pgen tiny.pvar tiny.psam; do test -s "$f"; done; \
+    cd /; rm -rf -- "$tmp"
 
 ENV TAFFISH_ENV=TAFFISH
-ENV TAFFISH_NAME=plink2
+ENV TAFFISH_NAME=plink2 TAFFISH_VERSION=2.0.0-b.1.3 TAFFISH_RELEASE=1
 ENV PATH=/opt/plink2/bin:${PATH}
 
 WORKDIR /work

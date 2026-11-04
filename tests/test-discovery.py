@@ -12,7 +12,7 @@ import shlex
 import subprocess
 import tempfile
 
-SITES = ('/usr/local/share/taffish/resources/plink2', '/opt/taffish/resources/plink2')
+SITES = ('"${TAFFISH_SYSTEM_HOME:-/usr/local/share/taffish}/resources/plink2"', '/opt/taffish/resources/plink2')
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -47,7 +47,7 @@ def main():
            'empty-override','missing-override','disable-invalid','bad-switch',
            'personal-symlink','usr-symlink','space-usr','corrupt-usr-no-fallback',
            'empty-family-no-fallback','colon-path','comma-path',
-           'resigned-wrong-id','resigned-wrong-size','resigned-missing-license','no-host-python']
+           'resigned-wrong-id','resigned-wrong-size','resigned-missing-license','no-host-python','resigned-official-id']
     rows=[]
     for backend in ('docker','podman','apptainer'):
         for name in names:
@@ -59,6 +59,7 @@ def main():
             mapped=function.replace(SITES[0],shlex.quote(str(usr))).replace(SITES[1],shlex.quote(str(opt)))
             assert mapped.replace(shlex.quote(str(usr)),SITES[0]).replace(shlex.quote(str(opt)),SITES[1])==function
             env={k:v for k,v in os.environ.items() if not k.startswith('TAFFISH_PLINK2_RESOURCE_')}
+            env.pop('TAFFISH_USER_HOME',None); env.pop('TAFFISH_SYSTEM_HOME',None)
             env['HOME']=str(home)
             expected=None; invalid=False; disabled=False
             if name not in ('none','bad-switch','colon-path','comma-path'):
@@ -93,6 +94,10 @@ def main():
             if name.startswith('resigned-'):
                 member=usr/'synthetic-v1'
                 receipt=json.loads((member/'receipt.json').read_text())
+                if name=='resigned-official-id':
+                    fixed=json.loads(a.main.with_name('resources.json').read_text())['members'][0]['id']
+                    member.rename(member.parent/fixed); member=member.parent/fixed
+                    receipt['id']=fixed
                 if name=='resigned-wrong-id': receipt['id']='different-v1'
                 if name=='resigned-wrong-size': receipt['files'][0]['bytes']+=1
                 if name=='resigned-missing-license': del receipt['license']
