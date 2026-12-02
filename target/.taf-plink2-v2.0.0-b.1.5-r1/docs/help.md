@@ -1,4 +1,4 @@
-plink2 2.0.0-b.1.3-r1
+plink2 2.0.0-b.1.5-r1
 
 Purpose: Genotype conversion, QC, allele frequencies, PCA and association analysis.
 

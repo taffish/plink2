@@ -21,3 +21,9 @@ host `RESOURCE_PATH` 使用普通环境变量引号，不能误加literal-quote�
 ## beta 1.3
 
 `beta-contigs` 在独立 scratch 比较长 contig、NA、空集合与严格模式。此前的 missingness、纵向合并、LD score、MTAG 和压缩往返仍作为运行期门。资源单测新增保留 ID 冒用和暂存硬链接负向。真实后端的信号、续传、站点只读/跨用户与最终尺寸由对应版本的维护者验收记录保存，不在安装帮助中混列旧版 PASS。
+
+## beta 1.5
+
+`beta-import` 精确比较 VCF 4.4 GT 前缀的相位及 PAR1/PAR2 的 chrSet 往返。
+它是独立的离线运行期 smoke，不进入 Dockerfile。当前官方源码的其他合成导入、
+缺失 dosage、筛选、染色体和 GLM 回归在本轮证据目录运行，不修改上游算法。

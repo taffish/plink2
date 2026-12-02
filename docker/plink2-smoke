@@ -26,19 +26,19 @@ run() { stage=$1; shift; "$@" > "$stage.log" 2>&1; }
 case "$mode" in
 identity)
     stage=identity
-    grep -Fx 'PLINK 2.0 2.0.0-b.1.3' /opt/plink2/share/doc/plink2/source.txt
-    grep -Fx 'SHA256: e36dde2aad1f4b8980c8454f4b6a744016a1e4298eef8c130ffd433d92eaec23' /opt/plink2/share/doc/plink2/source.txt
+    grep -Fx 'PLINK 2.0 2.0.0-b.1.5' /opt/plink2/share/doc/plink2/source.txt
+    grep -Fx 'SHA256: 8443b4e41c6c7d7245884645ce202b0e18227a8e0b41c03e651bb7261c7550bc' /opt/plink2/share/doc/plink2/source.txt
     for f in COPYING COPYING.LESSER simde-COPYING libdeflate-COPYING zstd-COPYING zstd-LICENSE LICENSE.QD; do
         test -s "/opt/plink2/share/licenses/plink2/$f"
     done
     ;;
 interface)
     run version plink2 --version
-    grep -Fx 'PLINK v2.0.0-b.1.3 64-bit (31 Oct 2026)' version.log
+    grep -Fx 'PLINK v2.0.0-b.1.5 64-bit (30 Nov 2026)' version.log
     run help plink2 --help
     for opt in --make-pgen --glm --pca --hardy --export; do grep -F -- "$opt" help.log >/dev/null; done
     run subset-version vcf_subset --version
-    grep -Fx 'vcf_subset v1.1.0 64-bit (16 May 2026)' subset-version.log
+    grep -Fx 'vcf_subset v1.1.1 64-bit (17 Nov 2026)' subset-version.log
     run subset-help vcf_subset --help
     for opt in --extract --exclude --keep; do grep -F -- "$opt" subset-help.log >/dev/null; done
     run ldsc-version ldsc --version
@@ -140,7 +140,7 @@ update-map)
     run validate plink2 --pfile mapped --validate --memory 640
     ;;
 mendel)
-    # 合成家系及低频非子代基因型；检查 a.7.13 修复附近路径，不使用真实研究数据。
+    # Synthetic families exercise the a.7.13 regression without research data.
     stage=fixture
     python3 - <<'PY'
 from pathlib import Path
@@ -290,6 +290,19 @@ PY
     stage=strict-extra
     rc=0; plink2 --strict-extra-chr --gene-report report ranges --out strict --memory 640 > strict.log 2>&1 || rc=$?
     test "$rc" -ne 0; grep -F 'Error' strict.log >/dev/null; test ! -s strict.gene.report
+    ;;
+beta-import)
+    stage=prefix-fixture
+    printf '%b\n' '##fileformat=VCFv4.4' '##contig=<ID=1,length=1000>' '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">' '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\ts2\ts3' '1\t10\tprefix\tA\tC\t.\tPASS\t.\tGT\t|0|1\t/0|1\t|0/1' > prefix.vcf
+    run prefix plink2 --vcf prefix.vcf --export vcf --out prefix-out --memory 640 --threads 1
+    stage=prefix-oracle
+    awk -F '\t' '$3=="prefix" {if($10=="0|1" && $11=="0/1" && $12=="0/1") ok=1} END {exit !ok}' prefix-out.vcf
+    stage=par-fixture
+    printf '%b\n' '##chrSet=<ID=1,autosomePairCt=22,X,Y,XY,M,PAR1,PAR2>' '#CHROM\tPOS\tID\tREF\tALT' '1\t100\ta\tA\tG' 'PAR1\t200\tp1\tA\tG' 'X\t300000000\tx\tA\tG' 'PAR2\t400\tp2\tA\tG' > par.pvar
+    run par plink2 --pvar par.pvar --make-just-pvar --out par-out --memory 640 --threads 1
+    stage=par-oracle
+    grep -Fx '##chrSet=<ID=1,autosomePairCt=22,X,Y,XY,M,PAR1,PAR2>' par-out.pvar
+    awk '!/^#/ {s=s $1 ":" $3 ";"} END {exit (s!="1:a;PAR1:p1;X:x;PAR2:p2;")}' par-out.pvar
     ;;
 resources)
     run resource-help plink2-resources --help
