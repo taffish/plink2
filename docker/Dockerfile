@@ -1,10 +1,10 @@
 FROM debian:12-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
-ARG PLINK2_VERSION=2.0.0-b.1.5
-ARG PLINK2_COMMIT=8057bb227d9d15b0cff9a1a7b640c285244c97fa
-ARG PLINK2_TAG=v2.0.0-b.1.5
-ARG PLINK2_SHA256=8443b4e41c6c7d7245884645ce202b0e18227a8e0b41c03e651bb7261c7550bc
+ARG PLINK2_VERSION=2.0.0-b.1.6
+ARG PLINK2_COMMIT=23d5bc5dc3c1e8ebbe8fac8fabfe74010c240627
+ARG PLINK2_TAG=v2.0.0-b.1.6
+ARG PLINK2_SHA256=04e38fb1f0f8dbca7d69f828aad9dfcdd6dab5e4e2e675471744640ee9f10218
 
 # The base digest does not freeze live APT repositories. Revisions may disappear.
 # Diagnose transport/index/removal separately; new inputs require both native builds
@@ -108,13 +108,13 @@ RUN set -eu; \
     done; \
     tmp="$(mktemp -d)"; cd "$tmp"; \
     plink2 --version > version.txt; \
-    grep -E '^PLINK v2[.]0[.]0-b[.]1[.]5( |$)' version.txt >/dev/null; \
+    grep -E '^PLINK v2[.]0[.]0-b[.]1[.]6( |$)' version.txt >/dev/null; \
     plink2 --dummy 8 12 --threads 1 --memory 640 --make-pgen --out tiny > build.log; \
     for f in tiny.pgen tiny.pvar tiny.psam; do test -s "$f"; done; \
     cd /; rm -rf -- "$tmp"
 
 ENV TAFFISH_ENV=TAFFISH
-ENV TAFFISH_NAME=plink2 TAFFISH_VERSION=2.0.0-b.1.5 TAFFISH_RELEASE=1
+ENV TAFFISH_NAME=plink2 TAFFISH_VERSION=2.0.0-b.1.6 TAFFISH_RELEASE=1
 ENV PATH=/opt/plink2/bin:${PATH}
 
 WORKDIR /work

@@ -1,4 +1,4 @@
-plink2 2.0.0-b.1.5-r1
+plink2 2.0.0-b.1.6-r1
 
 Purpose: Genotype conversion, QC, allele frequencies, PCA and association analysis.
 
@@ -13,7 +13,7 @@ Usage:
   taf-plink2 ldsc --h2 trait.sumstats --ref-ld ref --w-ld weights --out h2
   taf-plink2 mtag --sumstats trait1,trait2 --ldscore ref.ldscore --out joint
   taf-plink2 pgen_compress cohort.bed converted.pgen SAMPLE_COUNT
-  taf-plink2 -- --gene-report results.tsv genes.ranges --out genes
+  taf-plink2 -- --meta-analysis study1.tsv study2.tsv + qt study --out combined
 
 Inputs and options:
   --pfile PREFIX     Reads PREFIX.pgen/.pvar/.psam; add vzs for .pvar.zst.
@@ -75,9 +75,9 @@ Read a prepared root (automatic mounts are read-only):
   and --psam /references/MEMBER/hgdp_chrY.psam (replace MEMBER with the ID).
 
 Immediate notes:
-  --gene-report accepts named contigs; --make-set keeps an absent contig's empty set.
-  Use --strict-extra-chr to reject nonstandard contigs. For very-low-MAF PCA/GRM,
-  --grm-maf explicitly filters them. Choose thresholds appropriate to your data.
+  Meta-analysis matches coordinates/ID/alleles; no-map also disables allele checks.
+  chrX/Y permutation with mixed-sex groups can be anti-conservative: use suitable
+  sex-separated --permute-within categories. The warning does not stratify for you.
   Run from a writable project directory; missing local input does not download.
 
 More help:

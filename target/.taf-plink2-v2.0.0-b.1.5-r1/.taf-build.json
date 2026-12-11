@@ -1,6 +1,0 @@
-{
-  "artifact": "taf-plink2-v2.0.0-b.1.5-r1",
-  "schema": "taffish.build/v1",
-  "source_sha256": "9c78c7879caf4f0f3614c1d66d9421ed82af15c3858fa680a04af153b818faa5",
-  "wrapper_sha256": "4bdffe4737a4ad82e4892344c769c4b57bad33664496fa7348459f2321e40001"
-}

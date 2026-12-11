@@ -1,28 +1,28 @@
 # plink2
 
-`plink2` packages the tagged PLINK 2.0 beta 1.5 for TAFFISH.
+`plink2` packages the tagged PLINK 2.0 beta 1.6 for TAFFISH.
 
 Package identity:
 
 - name: `plink2`
 - command: `taf-plink2`
 - kind: `tool`
-- version: `2.0.0-b.1.5-r1`
-- image: `ghcr.io/taffish/plink2:2.0.0-b.1.5-r1`
+- version: `2.0.0-b.1.6-r1`
+- image: `ghcr.io/taffish/plink2:2.0.0-b.1.6-r1`
 - license: Apache-2.0 for TAFFISH packaging
-- upstream tag: `v2.0.0-b.1.5`
-- runtime: `PLINK v2.0.0-b.1.5`, `vcf_subset v1.1.1`, `ldsc (plink-ng) v0.1`,
+- upstream tag: `v2.0.0-b.1.6`
+- runtime: `PLINK v2.0.0-b.1.6`, `vcf_subset v1.1.1`, `ldsc (plink-ng) v0.1`,
   `mtag (plink-ng) v0.1`, and same-tag `pgen_compress`
 - upstream: <https://www.cog-genomics.org/plink/2.0/>
 
 ## What This App Packages
 
 This app builds PLINK 2.0 from the official `chrchang/plink-ng` source tag
-`v2.0.0-b.1.5`, released on 1 December 2026 (UTC; runtime date: 30 November).
+`v2.0.0-b.1.6`, released on 9 December 2026 (UTC; runtime date: 8 December).
 The default command is `plink2`; the same source tree supplies `vcf_subset`,
 `ldsc`, `mtag` and `pgen_compress`.
 
-This updates tagged beta 1.3 to beta 1.5. GitHub marks the Release
+This updates tagged beta 1.5 to beta 1.6. GitHub marks the Release
 `draft=false, prerelease=false`, but upstream still calls PLINK 2 beta:
 this is an official versioned beta release, not a final stable-version claim.
 On 25 October 2026 the maintainer approved routine tracking of official,
@@ -32,15 +32,22 @@ outside that policy. Each successor still requires identity, compatibility and
 full packaging checks; the policy does not waive failures or authorize publishing.
 No upstream algorithm/source patch is applied.
 
-Beta 1.4 fixes several GLM, filtering, dosage and export paths; beta 1.5 adds
-VCF/BCF 4.4+ GT phasing-prefix support and fixes missing-dosage imports,
-PAR/chrSet handling and other I/O edge cases. A diploid prefixed GT is phased
-only when both alleles are phased. See the official
-[beta 1.4](https://github.com/chrchang/plink-ng/releases/tag/v2.0.0-b.1.4) and
-[beta 1.5](https://github.com/chrchang/plink-ng/releases/tag/v2.0.0-b.1.5) notes.
+Beta 1.6 fixes `--meta-analysis`: within one input report only the first usable,
+allele-compatible row for each variant is counted, with ignored duplicates
+reported. Matching uses chromosome, position and ID, and compares the full
+allele pair when both reports provide A2. A report with A2 does not match one
+without it; two reports without A2 match on A1. `no-map` now also implies
+`no-allele`. See the official
+[beta 1.6 notes](https://github.com/chrchang/plink-ng/releases/tag/v2.0.0-b.1.6).
 These changes may change results affected by the upstream bugs; retain the old
 version for provenance, and reassess affected analyses before comparing results.
 The image uses upstream's portable Makefile defaults, not custom compiler flags.
+
+For `--glm perm`/`mperm=`, beta 1.6 warns when chrX/chrY permutation groups
+contain both sexes. It does **not** automatically stratify them: sex-associated
+phenotypes can give anti-conservative permutation results in that setting.
+Supply appropriate sex-separated `--permute-within` categories or restrict the
+analysis to scientifically appropriate chromosomes; review the upstream manual.
 
 Compatibility changes include low-MAF checks for PCA/GRM (`--grm-maf` makes
 filtering explicit), stronger allele-uniqueness validation and new output/merge
@@ -93,7 +100,7 @@ SSE4.2 instructions while still using OpenBLAS/LAPACK for linear algebra.
 
 Install the published package through your usual TAFFISH workflow. From a source
 checkout, `taf check` and `taf build` generate
-`target/taf-plink2-v2.0.0-b.1.5-r1`; building a local candidate is not publishing.
+`target/taf-plink2-v2.0.0-b.1.6-r1`; building a local candidate is not publishing.
 
 Access upstream help and version:
 
@@ -125,6 +132,18 @@ Run association testing:
 ```sh
 taf-plink2 -- --pfile cohort --glm --pheno pheno.tsv --covar covar.tsv --out gwas
 ```
+
+Combine compatible summary-statistics reports (BETA and SE columns):
+
+```sh
+taf-plink2 -- --meta-analysis study1.tsv study2.tsv + qt study --out combined
+```
+
+Use matching `CHR BP SNP A1 A2 BETA SE` columns. The output is `combined.meta`
+and `combined.log`; inspect warnings about duplicate or allele-incompatible rows.
+Do not use `no-map` merely to suppress incompatible coordinates: it also disables
+allele matching. This example is for quantitative-trait effect estimates;
+choose the appropriate upstream mode for odds ratios or other effect scales.
 
 Subset VCF samples with the packaged helper:
 
@@ -354,12 +373,12 @@ own provenance/hash; do not insert it into the immutable fixed member directory.
 
 - Upstream repository: <https://github.com/chrchang/plink-ng>
 - Upstream documentation: <https://www.cog-genomics.org/plink/2.0/>
-- Upstream tag: `v2.0.0-b.1.5`
-- Upstream commit: `8057bb227d9d15b0cff9a1a7b640c285244c97fa`
+- Upstream tag: `v2.0.0-b.1.6`
+- Upstream commit: `23d5bc5dc3c1e8ebbe8fac8fabfe74010c240627`
 - Source archive:
-  `https://github.com/chrchang/plink-ng/archive/refs/tags/v2.0.0-b.1.5.tar.gz`
+  `https://github.com/chrchang/plink-ng/archive/refs/tags/v2.0.0-b.1.6.tar.gz`
 - Source SHA256:
-  `8443b4e41c6c7d7245884645ce202b0e18227a8e0b41c03e651bb7261c7550bc`
+  `04e38fb1f0f8dbca7d69f828aad9dfcdd6dab5e4e2e675471744640ee9f10218`
 - Debian 12 slim base index:
   `sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251`
 
@@ -423,6 +442,12 @@ PAR1/PAR2 `chrSet` round trips. Matching-tag upstream synthetic regression
 fixtures additionally cover VCF/BCF parity, missing dosage, species flags,
 filter aliases and GLM batch/joint degrees of freedom. These are runtime
 packaging regressions, not additional scientific validation claims.
+
+The beta 1.6 `beta-meta` check uses tiny, explicit effect estimates to verify
+duplicate-row exclusion (including study columns), unusable rows, full/swapped
+allele pairs, missing A2, coordinate identity, chromosome aliases and `no-map`.
+The matching-tag GLM permutation fixture separately checks mixed-sex warnings,
+sex-stratified groups and autosome-only runs through the real wrapper.
 
 The final image excludes compilers, source trees and APT caches. Native engine sizes and release verification are recorded in the release notes. Public CI, GHCR and Index results are post-publication checks.
 

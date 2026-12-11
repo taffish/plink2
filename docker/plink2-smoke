@@ -26,15 +26,15 @@ run() { stage=$1; shift; "$@" > "$stage.log" 2>&1; }
 case "$mode" in
 identity)
     stage=identity
-    grep -Fx 'PLINK 2.0 2.0.0-b.1.5' /opt/plink2/share/doc/plink2/source.txt
-    grep -Fx 'SHA256: 8443b4e41c6c7d7245884645ce202b0e18227a8e0b41c03e651bb7261c7550bc' /opt/plink2/share/doc/plink2/source.txt
+    grep -Fx 'PLINK 2.0 2.0.0-b.1.6' /opt/plink2/share/doc/plink2/source.txt
+    grep -Fx 'SHA256: 04e38fb1f0f8dbca7d69f828aad9dfcdd6dab5e4e2e675471744640ee9f10218' /opt/plink2/share/doc/plink2/source.txt
     for f in COPYING COPYING.LESSER simde-COPYING libdeflate-COPYING zstd-COPYING zstd-LICENSE LICENSE.QD; do
         test -s "/opt/plink2/share/licenses/plink2/$f"
     done
     ;;
 interface)
     run version plink2 --version
-    grep -Fx 'PLINK v2.0.0-b.1.5 64-bit (30 Nov 2026)' version.log
+    grep -Fx 'PLINK v2.0.0-b.1.6 64-bit (8 Dec 2026)' version.log
     run help plink2 --help
     for opt in --make-pgen --glm --pca --hardy --export; do grep -F -- "$opt" help.log >/dev/null; done
     run subset-version vcf_subset --version
@@ -303,6 +303,56 @@ beta-import)
     stage=par-oracle
     grep -Fx '##chrSet=<ID=1,autosomePairCt=22,X,Y,XY,M,PAR1,PAR2>' par-out.pvar
     awk '!/^#/ {s=s $1 ":" $3 ";"} END {exit (s!="1:a;PAR1:p1;X:x;PAR2:p2;")}' par-out.pvar
+    ;;
+beta-meta)
+    stage=meta-regression
+    python3 - <<'PY'
+from pathlib import Path
+import math
+import subprocess
+
+header = 'CHR BP SNP A1 A2 BETA SE\n'
+base = '1 100 rs_same A G 0.4 0.1\n1 200 rs_swap A G 0.4 0.1\n1 300 rs_a2mm A G 0.4 0.1\n1 400 rs_a1mm A G 0.4 0.1\n'
+Path('one').write_text(header + base)
+Path('two').write_text(header + '1 100 rs_same A G 0.2 0.1\n1 200 rs_swap G A -0.2 0.1\n1 300 rs_a2mm A C 0.2 0.1\n1 400 rs_a1mm C G 0.2 0.1\n')
+
+def run(name, files, extra=()):
+    cmd = ['plink2', '--meta-analysis', *files, '+', 'qt', 'study', 'report-all', *extra,
+           '--out', name, '--memory', '640', '--threads', '1']
+    with Path(name + '-console.log').open('w') as out:
+        result = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT)
+    assert result.returncode == 0, (name, result.returncode)
+    lines = [line.split() for line in Path(name + '.meta').read_text().splitlines()]
+    assert len(lines) > 1, name
+    return [dict(zip([x.lstrip('#') for x in lines[0]], row)) for row in lines[1:]]
+
+rows = run('pairs', ['one', 'two'])
+assert {r['ID']: int(r['N']) for r in rows} == {'rs_same': 2, 'rs_swap': 2, 'rs_a2mm': 1, 'rs_a1mm': 1}, rows
+assert all(math.isclose(float(r['BETA']), 0.3 if r['N'] == '2' else 0.4, abs_tol=1e-6) for r in rows), rows
+assert '2 rows discarded due to an unresolvable allele mismatch' in Path('pairs.log').read_text()
+# Unusable effect/SE rows must not take precedence; later usable duplicates
+# cannot change N, effects or per-study columns.
+Path('dup').write_text(header + '1 100 rs_same A G NA 0.1\n1 200 rs_swap A G 1.2 NA\n' + base +
+                      '1 100 rs_same A G -4 0.1\n1 200 rs_swap A G -4 0.1\n')
+run('duplicates', ['dup', 'two'])
+assert Path('pairs.meta').read_bytes() == Path('duplicates.meta').read_bytes()
+assert '2 duplicate rows ignored' in Path('duplicates.log').read_text()
+Path('three').write_text('CHR BP SNP A1 BETA SE\n1 100 rs_same A 0.2 0.1\n1 300 rs_a2mm A 0.2 0.1\n')
+Path('four').write_text('CHR BP SNP A1 BETA SE\n1 100 rs_same A 0.3 0.1\n1 300 rs_a2mm C 0.3 0.1\n')
+for name, files in [('a2-forward', ['one', 'three']), ('a2-reverse', ['three', 'one'])]:
+    assert all(r['N'] == '1' for r in run(name, files))
+assert {r['ID']: r['N'] for r in run('without-a2', ['three', 'four'])} == {'rs_same': '2', 'rs_a2mm': '1'}
+Path('key1').write_text(header + '1 100 rs_pos A G 0.4 0.1\nchrX 200 rs_x A G 0.4 0.1\n1 300 rs_mm A G 0.34 0.1\n')
+Path('key2').write_text(header + '1 500 rs_pos A G 0.4 0.1\n23 200 rs_x A G 0.4 0.1\n1 300 rs_mm A C 0.9 0.1\n1 300 rs_mm A G 0.34 0.1\n')
+rows = run('coordinates', ['key1', 'key2'])
+assert [(r['CHROM'], r['POS'], r['ID'], r['N']) for r in rows] == [
+    ('1', '100', 'rs_pos', '1'), ('1', '300', 'rs_mm', '2'),
+    ('1', '500', 'rs_pos', '1'), ('chrX', '200', 'rs_x', '2')], rows
+assert '1 row discarded due to an unresolvable allele mismatch' in Path('coordinates.log').read_text()
+rows = run('nomap', ['key1', 'key2'], ['no-map'])
+assert [(r['ID'], r['N'], r['BETA']) for r in rows] == [('rs_mm', '2', '0.62'), ('rs_pos', '2', '0.4'), ('rs_x', '2', '0.4')], rows
+print('meta-analysis identity/duplicate/allele/coordinate oracles PASS')
+PY
     ;;
 resources)
     run resource-help plink2-resources --help

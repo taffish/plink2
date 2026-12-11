@@ -27,3 +27,10 @@ host `RESOURCE_PATH` 使用普通环境变量引号，不能误加literal-quote�
 `beta-import` 精确比较 VCF 4.4 GT 前缀的相位及 PAR1/PAR2 的 chrSet 往返。
 它是独立的离线运行期 smoke，不进入 Dockerfile。当前官方源码的其他合成导入、
 缺失 dosage、筛选、染色体和 GLM 回归在本轮证据目录运行，不修改上游算法。
+
+## beta 1.6
+
+`beta-meta` 在全新 scratch 使用显式小型汇总统计，验证重复行/NA优先级、逐研究列、
+A1/A2完整匹配与翻转、A2缺失、坐标/染色体别名，以及 `no-map` 隐含的 `no-allele`。
+固定当前 tag 的官方 GLM permutation 测试原件另外经真实 wrapper 执行；包含混合性别
+警告、显式按性别分层及仅常染色体的对照。全部为 runtime，不增加构建期数值门。
